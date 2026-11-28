@@ -4,8 +4,8 @@ APK de desenvolvimento `dev.biblechat.reconstrucao` 1.0.0 para Android 12L (API 
 
 ## Baixar para Android
 
-- [APK assinado para Android 12L ou posterior](https://github.com/RELRYS03/BIBLIA-COM-IA/releases/latest/download/bible-chat-reconstrucao.apk)
-- [ZIP com o código-fonte](https://github.com/RELRYS03/BIBLIA-COM-IA/releases/latest/download/bible-chat-codigo-fonte.zip)
+- [APK assinado para Android 12L ou posterior](https://github.com/RELRYS03/BIBLIA-COM-IA/raw/refs/heads/main/downloads/bible-chat-reconstrucao.apk)
+- [ZIP com o código-fonte](https://github.com/RELRYS03/BIBLIA-COM-IA/raw/refs/heads/main/downloads/bible-chat-codigo-fonte.zip)
 
 ## Compilar e instalar
 
