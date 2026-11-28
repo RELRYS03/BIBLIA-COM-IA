@@ -47,6 +47,33 @@ export function crisisFor(text, language) {
   return urgent(text) ? { mode: 'crisis', reply: messages[language], passages: [] } : null;
 }
 
+async function runTextModel(env, messages, maxTokens) {
+  let result;
+  try {
+    result = await env.AI.run(env.AI_MODEL || '@cf/google/gemma-4-26b-a4b-it', {
+      messages, max_completion_tokens:maxTokens, temperature:0.35,
+      chat_template_kwargs:{enable_thinking:false}, store:false
+    });
+  } catch (error) {
+    const message = String(error?.message || '');
+    const code = message.match(/\b[1-9]\d{3,4}\b/)?.[0] || null;
+    const category = ['quota','limit','auth','permission','timeout','model','invalid','unavailable','subrequest']
+      .find(item=>message.toLowerCase().includes(item)) || 'other';
+    console.warn('bible-ai-request-failed', {code,category});
+    throw error;
+  }
+  const choice = result?.choices?.[0];
+  const value = choice?.message?.content ?? result?.response;
+  const text = typeof value==='string' ? value.trim() : Array.isArray(value)
+    ? value.filter(part=>part?.type==='text' && typeof part.text==='string').map(part=>part.text).join('').trim() : '';
+  if (!text) {
+    const reason = ['length','stop','content_filter','tool_calls'].includes(choice?.finish_reason) ? choice.finish_reason : 'unknown';
+    console.warn('bible-ai-empty-response', {reason, hasChoice:Boolean(choice)});
+    throw new Error('Empty AI response');
+  }
+  return text;
+}
+
 export async function answer(env, origin, language, text, context, memory = null) {
   const normalized = normalize(text);
   const reference = matchReference(text);
@@ -63,13 +90,7 @@ export async function answer(env, origin, language, text, context, memory = null
     ...(memory ? [`Optional preferences the person chose to remember: ${JSON.stringify(memory)}. Use them only when relevant and never claim knowledge beyond these choices.`] : []),
     `Verified Bible passages: ${JSON.stringify(passages.map(({label,text}) => ({label,text})))}`
   ].join('\n');
-  const response = await env.AI.run(env.AI_MODEL || '@cf/google/gemma-4-26b-a4b-it', {
-    messages: [{ role: 'system', content: rules }, ...context, { role: 'user', content: text }],
-    max_tokens: 450,
-    temperature: 0.35
-  });
-  const reply = (response.response ?? response.choices?.[0]?.message?.content)?.trim();
-  if (!reply) throw new Error('Empty AI response');
+  const reply = await runTextModel(env,[{role:'system',content:rules},...context,{role:'user',content:text}],640);
   return { mode: 'ai', reply: reply.slice(0, 2400), passages };
 }
 
@@ -102,11 +123,7 @@ export async function personalizedJourney(env, origin, language, profile, story,
     startingDay:offset+1, note:story, sources:passages.map(({label,text})=>({label,text}))
   };
   try {
-    const response = await env.AI.run(env.AI_MODEL || '@cf/google/gemma-4-26b-a4b-it',{
-      messages:[{role:'system',content:instruction},{role:'user',content:JSON.stringify(context)}],
-      temperature:0.35, max_tokens:count===7?1500:2400
-    });
-    const raw = (response.response ?? response.choices?.[0]?.message?.content)?.trim();
+    const raw = await runTextModel(env,[{role:'system',content:instruction},{role:'user',content:JSON.stringify(context)}],count===7?1800:2400);
     const doc = JSON.parse(raw.replace(/^```(?:json)?\s*|\s*```$/g,''));
     const bounded = (value,max) => typeof value==='string' && value.trim() && value.length<=max;
     if (!bounded(doc.title,100) || !Array.isArray(doc.days) || doc.days.length!==count || !doc.days.every(item=>item

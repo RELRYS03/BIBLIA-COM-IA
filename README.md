@@ -4,10 +4,11 @@ APK de desenvolvimento `dev.biblechat.reconstrucao` 1.1.0 para Android 12L (API 
 
 ## Baixar para Android
 
-- [APK de teste com conta, IA e jornada personalizada](https://github.com/RELRYS03/BIBLIA-COM-IA/raw/refs/heads/conta-ia/downloads/bible-chat-conta-ia.apk)
+- [APK de teste conectado ao site](https://github.com/RELRYS03/BIBLIA-COM-IA/raw/refs/heads/conta-ia/downloads/bible-chat-online.apk)
+- [Site da Bíblia com IA](https://biblia-com-ia.relrys17.workers.dev/)
 - [Instruções do site, contas e IA](server/README.md)
 
-O APK pode ser testado sem conta em **Jornada de hoje → Criar minha jornada**. O site, o cadastro, o login com Google, a sincronização e os modelos online usam um serviço HTTPS que precisa ser publicado e configurado.
+O APK pode ser testado sem conta em **Jornada de hoje → Criar minha jornada**. O cadastro próprio, os versículos sincronizados e a IA do chat já usam o serviço publicado. O login com Google e a explicação com Gemini dependem das credenciais opcionais do Google.
 
 ## Compilar e instalar
 
@@ -61,7 +62,7 @@ Fontes da referência no [Google Play](https://play.google.com/store/apps/detail
 
 ## Validação
 
-A versão 1.1.0 foi compilada com a mesma chave de desenvolvimento. Os testes automatizados exercitam cadastro, recuperação, biblioteca compartilhada, Google e Gemini com respostas simuladas, consentimento da memória, detecção local de frases de crise e extensão da jornada. O Worker também passou pelo empacotamento de teste do Wrangler. A implantação depende de uma conta Cloudflare autenticada, e a validação nativa ainda precisa ser feita em um aparelho Android.
+A versão 1.1.0 foi compilada com a mesma chave de desenvolvimento. Os testes automatizados exercitam cadastro, recuperação, biblioteca compartilhada, Google e Gemini com respostas simuladas, consentimento da memória, detecção local de frases de crise e extensão da jornada. O Worker também passou pelo empacotamento de teste do Wrangler. O serviço foi publicado na Cloudflare. Cadastro, biblioteca, resposta do modelo e jornada inicial foram verificados no ambiente publicado. A validação nativa ainda precisa ser feita em um aparelho Android.
 
 ## Checkpoint da versão original
 

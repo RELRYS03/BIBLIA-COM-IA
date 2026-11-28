@@ -8,7 +8,11 @@ O plano inicial tem sete dias. O questionário aborda objetivo, tempo de caminha
 
 A pessoa pode pedir para salvar escolhas estruturadas na sua conta. Elas ficam disponíveis ao chat e podem ser apagadas em **Minha conta → Preferências da IA**. Convites para desabafar não devem sugerir que uma IA lê pensamentos, representa Deus ou substitui atendimento profissional. O atalho de ajuda humana funciona sem login. Frases reconhecidas como sinal de crise interrompem a geração por IA e apresentam orientação imediata. Esse recurso não faz triagem clínica, monitoramento ou contato automático com serviços de emergência.
 
-## Publicar na sua conta Cloudflare
+## Serviço publicado
+
+O cadastro, a biblioteca e o Workers AI estão ativos no [site Bíblia com IA](https://biblia-com-ia.relrys17.workers.dev/). O APK de teste online já vem com essa origem configurada. As opções do Google permanecem disponíveis para configuração posterior.
+
+## Publicar outra instância na sua conta Cloudflare
 
 1. Entre na conta que vai operar o app com `npx wrangler@4 login`. Use o plano **Workers Free**, se quiser operar apenas dentro da cota gratuita.
 2. Crie um banco com `npx wrangler@4 d1 create biblia-com-ia`. Preencha o `database_id` exibido na seção `d1_databases` de `wrangler.toml`.
