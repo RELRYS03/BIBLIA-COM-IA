@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.speech.RecognizerIntent;
@@ -33,6 +34,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -48,6 +50,7 @@ public class MainActivity extends Activity {
     private final ExecutorService network = Executors.newFixedThreadPool(2);
     private final ExecutorService artwork = Executors.newSingleThreadExecutor();
     private WebView web;
+    private AccountVault accountVault;
     private TextToSpeech speech;
     private boolean speechReady;
     private int reminderHour, reminderMinute;
@@ -59,6 +62,7 @@ public class MainActivity extends Activity {
         getWindow().setNavigationBarColor(Color.WHITE);
         getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
             | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        accountVault = new AccountVault(this);
         web = new WebView(this);
         web.setBackgroundColor(0xFFFDFBF6);
         web.getSettings().setJavaScriptEnabled(true);
@@ -203,6 +207,47 @@ public class MainActivity extends Activity {
             artwork.execute(() -> applyWallpaper(art, verse, ref));
         }
 
+        @JavascriptInterface public void journeyTheme(boolean active) {
+            runOnUiThread(() -> {
+                getWindow().setStatusBarColor(active ? 0xFF1D172B : 0xFFFDFBF6);
+                getWindow().setNavigationBarColor(active ? 0xFF241139 : Color.WHITE);
+                getWindow().getInsetsController().setSystemBarsAppearance(active ? 0 :
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+                    android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
+            });
+        }
+
+        @JavascriptInterface public String session(String origin) {
+            return accountVault.read(origin);
+        }
+
+        @JavascriptInterface public boolean saveSession(String origin, String token) {
+            return (token.isEmpty() || token.matches("[a-f0-9]{64}")) && accountVault.save(origin, token);
+        }
+
+        @JavascriptInterface public void api(String origin, String path, String token, String id, String body) {
+            network.execute(() -> requestAccount(origin, path, token, id, body));
+        }
+
+        @JavascriptInterface public void external(String url) {
+            runOnUiThread(() -> {
+                Uri uri = Uri.parse(url);
+                if (!"https".equals(uri.getScheme()) || uri.getHost() == null || uri.getUserInfo() != null) return;
+                try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
+                catch (android.content.ActivityNotFoundException ignored) { }
+            });
+        }
+
+        @JavascriptInterface public void dial(String number) {
+            if (!number.equals("188") && !number.equals("192")) return;
+            runOnUiThread(() -> {
+                try { startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))); }
+                catch (android.content.ActivityNotFoundException ignored) { }
+            });
+        }
+
         @JavascriptInterface public void ask(String endpoint, String bearer, String request) {
             network.execute(() -> requestChat(endpoint, bearer, request));
         }
@@ -235,6 +280,48 @@ public class MainActivity extends Activity {
             event("wallpaper", "ok", "");
         } catch (Exception e) {
             event("wallpaper", "error", "");
+        }
+    }
+
+    private void requestAccount(String origin, String path, String token, String id, String request) {
+        HttpsURLConnection connection = null;
+        try {
+            URI server = URI.create(origin);
+            if (!"https".equals(server.getScheme()) || server.getHost() == null || server.getUserInfo() != null
+                    || !server.getPath().isEmpty() || server.getQuery() != null || server.getFragment() != null
+                    || !path.matches("/api/(health|session|register|login|recover|logout|delete|library|chat|explain|memory|journey|google/start|google/poll)")) {
+                throw new IOException("Invalid service address");
+            }
+            connection = (HttpsURLConnection) server.resolve(path).toURL().openConnection();
+            connection.setConnectTimeout(12000);
+            connection.setReadTimeout(30000);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("X-Bible-Client", "android");
+            connection.setRequestProperty("Accept", "application/json");
+            if (token.matches("[a-f0-9]{64}")) connection.setRequestProperty("Authorization", "Bearer " + token);
+            if (!request.isEmpty()) {
+                connection.setRequestMethod("POST");
+                connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                connection.setDoOutput(true);
+                try (OutputStream out = connection.getOutputStream()) {
+                    out.write(request.getBytes(StandardCharsets.UTF_8));
+                }
+            }
+            int status = connection.getResponseCode();
+            try (InputStream in = status < 400 ? connection.getInputStream() : connection.getErrorStream();
+                 ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+                if (in == null) throw new IOException("No response body");
+                byte[] buffer = new byte[4096];
+                for (int count; (count = in.read(buffer)) != -1;) {
+                    if (bytes.size() + count > 262144) throw new IOException("Response too large");
+                    bytes.write(buffer, 0, count);
+                }
+                event("api", id, status + "\n" + bytes.toString("UTF-8"));
+            }
+        } catch (Exception e) {
+            event("api", id, "503\n{\"error\":\"unavailable\"}");
+        } finally {
+            if (connection != null) connection.disconnect();
         }
     }
 

@@ -1,11 +1,13 @@
 # Bible Chat · Reconstrução Android
 
-APK de desenvolvimento `dev.biblechat.reconstrucao` 1.0.0 para Android 12L (API 32) ou posterior. Ele pode coexistir com o aplicativo de referência.
+APK de desenvolvimento `dev.biblechat.reconstrucao` 1.1.0 para Android 12L (API 32) ou posterior. Ele pode coexistir com o aplicativo de referência.
 
 ## Baixar para Android
 
-- [APK assinado para Android 12L ou posterior](https://github.com/RELRYS03/BIBLIA-COM-IA/raw/refs/heads/main/downloads/bible-chat-reconstrucao.apk)
-- [ZIP com o código-fonte](https://github.com/RELRYS03/BIBLIA-COM-IA/raw/refs/heads/main/downloads/bible-chat-codigo-fonte.zip)
+- [APK de teste com conta, IA e jornada personalizada](https://github.com/RELRYS03/BIBLIA-COM-IA/raw/refs/heads/conta-ia/downloads/bible-chat-conta-ia.apk)
+- [Instruções do site, contas e IA](server/README.md)
+
+O APK pode ser testado sem conta em **Jornada de hoje → Criar minha jornada**. O site, o cadastro, o login com Google, a sincronização e os modelos online usam um serviço HTTPS que precisa ser publicado e configurado.
 
 ## Compilar e instalar
 
@@ -40,12 +42,12 @@ Fontes da referência no [Google Play](https://play.google.com/store/apps/detail
 - Orações privadas, meditação com leitura em voz alta, prévia e aplicação de papel de parede estático e lembrete local diário. O horário do alarme é aproximado pelo Android.
 - Catálogo de histórias com acesso às passagens bíblicas. A tela informa a ausência de fontes de vídeo autorizadas.
 
-## Integrações e pendências
+## Integrações e pendências do aplicativo de referência
 
 | Função | O que falta |
 | --- | --- |
-| Chat com IA | URL HTTPS e, quando necessário, token fornecido pelo titular. O adaptador já aceita esse contrato: `POST` JSON com `language` e `messages` no formato `{role, content}`, e retorna HTTP 200 com `{ "reply": "…" }`. |
-| Login e assinatura | Projeto OAuth, serviço de conta, produtos do Play Console e verificação de compras. |
+| Chat com IA | Publicar o serviço descrito em [Conta, site e IA](server/README.md). |
+| Login e assinatura | O servidor inclui conta própria e login Google opcional. Assinaturas e produtos pagos ficam para uma fase futura. |
 | Comunidade, pedidos públicos e oração ao vivo | API, autenticação, regras de moderação e serviço de transmissão. |
 | Vídeo, música e voz original | Catálogos, URLs e licenças. A leitura atual utiliza a voz do Android. |
 | Sincronização, recomendações e planos oficiais | APIs e conteúdo do titular. |
@@ -57,6 +59,10 @@ Fontes da referência no [Google Play](https://play.google.com/store/apps/detail
 - **World English Bible**, domínio público. A seleção usa os 66 livros canônicos e conserva o texto exportado. [Edição de origem](https://ebible.org/details.php?id=eng-web).
 - Hanken Grotesk e Newsreader sob SIL Open Font License 1.1. Consulte `licenses/`.
 
-## Checkpoint
+## Validação
+
+A versão 1.1.0 foi compilada com a mesma chave de desenvolvimento. Os testes automatizados exercitam cadastro, recuperação, biblioteca compartilhada, Google e Gemini com respostas simuladas, consentimento da memória, detecção local de frases de crise e extensão da jornada. O Worker também passou pelo empacotamento de teste do Wrangler. A implantação depende de uma conta Cloudflare autenticada, e a validação nativa ainda precisa ser feita em um aparelho Android.
+
+## Checkpoint da versão original
 
 Código, corpus bíblico e APK assinados e compilados. O pacote inclui uma interface de navegação executável e marca explicitamente as telas que dependem de serviços externos. A instalação e as funções do sistema Android ainda precisam de validação em um aparelho. O emulador deste workspace encerrou na inicialização por falta do espaço de disco exigido para sua partição de dados. A comparação visual usa capturas oficiais e a renderização da reconstrução em Chromium.

@@ -1,3 +1,6 @@
 /build/
 *.p12
 *.idsig
+.wrangler/
+.dev.vars
+node_modules/

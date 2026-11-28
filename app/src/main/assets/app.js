@@ -14,7 +14,9 @@ const defaults = {
 let state;
 try { state = {...defaults, ...JSON.parse(localStorage.getItem(storageKey) || '{}')}; }
 catch { state = {...defaults}; }
-let route = state.onboarded ? 'today' : 'onboard';
+const accountReturn = !window.Device && new URLSearchParams(location.search).has('account');
+if (accountReturn) history.replaceState(null,'',location.pathname);
+let route = accountReturn ? 'account' : state.onboarded ? 'today' : 'onboard';
 let stack = [];
 let day = new Date();
 let boardStep = 0;
@@ -31,6 +33,8 @@ let month = new Date(day.getFullYear(), day.getMonth(), 1);
 let renderId = 0;
 let playing = null;
 let waiting = false;
+let onlineMessages = [];
+let chatGeneration = 0;
 let noticeTimer, searchTimer;
 let sheetPreviousFocus = null;
 const bookCache = new Map();
@@ -135,6 +139,7 @@ function tab(next) { stopIfPageChanges(next); stack=[]; route=next; closeSheet()
 function back() {
   if (overlay.childElementCount) { closeSheet(); return true; }
   if (route === 'onboard' && boardStep > 0) { boardStep--; render(); return true; }
+  if (Journey.backStep()) return true;
   if (stack.length) { const next=stack.pop(); stopIfPageChanges(next); route=next; render(); return true; }
   if (route !== 'today' && route !== 'onboard') { tab('today'); return true; }
   return false;
@@ -186,7 +191,7 @@ function todayPage() {
     const marked = isMarked(name);
     const verse = name === 'yourVerse' ? `<div class="task-verse"><h2 id="daily-preview">${esc(t('loading'))}</h2><p>${esc(refLabel(dailyRef()))}</p></div>` : '';
     return `<button class="task ${name}" style="--task:${color}" data-action="task" data-value="${name}"><span class="task-head">${icon(marked?'check':image,'sm')}<b>${esc(t(name))}</b><span class="time">· ${time} ${t('mint')}</span><span class="done">${marked ? esc(t('done')) : icon('down','sm')}</span></span>${verse}</button>`;
-  }).join('')}</div>${section(t('explore'))}<div class="list card">${entry('go',t('calendar'),{value:'calendar',glyph:'calendar'})}${entry('go',t('wallpaper'),{value:'wallpaper',glyph:'image'})}</div>`;
+  }).join('')}</div>${section(t('explore'))}<div class="list card">${state.custom?entry('plan',local('Minha jornada personalizada','My personalized journey'),{value:'custom',glyph:'layers'}):entry('custom',local('Criar minha jornada','Create my journey'),{glyph:'layers'})}${entry('go',t('calendar'),{value:'calendar',glyph:'calendar'})}${entry('go',t('wallpaper'),{value:'wallpaper',glyph:'image'})}</div>`;
   return layout(t('today'),html,{subtitle:t('todaySub'),tools:iconButton('go','calendar',t('calendar'),'calendar')});
 }
 function onboardingPage() {
@@ -222,11 +227,19 @@ async function fillReader(id) {
     if (id===renderId) document.querySelector('#reader-content').innerHTML=`${empty(t('failure'))}${primary('render',t('again'))}`;
   }
 }
+function chatMessages() { return Account.ai ? onlineMessages : state.messages; }
+function resetOnlineChat() { onlineMessages=[]; chatGeneration++; waiting=false; }
 function chatPage() {
-  const html = !state.messages.length ? `<div class="chat-empty"><h2>${esc(t('ask'))}</h2>${button('voice-prompt','',{glyph:'mic',title:local('Ditado','Dictation'),cls:'sun'})}${t('questions').map(q => button('ask',q,{value:q,glyph:'star',cls:'chip'})).join('')}</div>` : state.messages.map(message => {
-    return `<div class="bubble ${message.role}${message.error?' error':''}">${esc(message.text)}${message.ref ? button('read',refLabel(message.ref),{value:encoded(message.ref),cls:'small-action'}) : ''}${message.error ? button('retry-chat',t('again'),{cls:'small-action'}) : ''}</div>`;
+  const transcript = chatMessages();
+  const html = !transcript.length ? `<div class="chat-empty"><h2>${esc(t('ask'))}</h2>${button('voice-prompt','',{glyph:'mic',title:local('Ditado','Dictation'),cls:'sun'})}${t('questions').map(q => button('ask',q,{value:q,glyph:'star',cls:'chip'})).join('')}</div>` : transcript.map(message => {
+    const refs = message.passages || (message.ref ? [{ref:message.ref}] : []);
+    return `<div class="bubble ${message.role}${message.error?' error':''}">${esc(message.text)}${refs.length ? `<div class="verse-links">${refs.map(({ref})=>button('read',refLabel(ref),{value:encoded(ref),cls:'small-action'})).join('')}</div>` : ''}${message.error ? button('retry-chat',t('again'),{cls:'small-action'}) : ''}${message.error && Account.ai ? button('retry-local',local('Responder no modo local','Answer in local mode'),{cls:'small-action'}) : ''}${message.urgent ? button('human-help',local('Ver opções de ajuda','See support options'),{cls:'small-action'}) : ''}</div>`;
   }).join('');
-  return layout(t('chat'),`<div id="chat-log" class="chat-log" aria-live="polite">${html}${waiting ? `<div class="bubble assistant">${esc(t('loading'))}</div>` : ''}</div><p class="chat-mode">${esc(state.endpoint ? t('remoteChat') : t('demoChat'))}</p><form class="composer" data-form="chat">${icon('star','sm')}<input name="question" aria-label="${attr(t('question'))}" maxlength="500" placeholder="${attr(t('question'))}" required><button class="icon-button" aria-label="${attr(t('send'))}" ${waiting?'disabled':''}>${icon('send')}</button></form>`,{tools:iconButton('chat-history','history',t('history'))+iconButton('new-chat','edit',t('newChat')),cls:'chat white'});
+  const status = Account.ai ? local('IA online · cota gratuita','Online AI · free quota') : state.endpoint && window.Device ? t('remoteChat') : t('demoChat');
+  const tools = iconButton('ai-providers','star',local('Opções de IA','AI options')) + (Account.ai ? '' : iconButton('chat-history','history',t('history'))) + iconButton('new-chat','edit',t('newChat'));
+  const support = local('Apoio espiritual. Para questões de saúde, procure atendimento profissional.','Spiritual support. For health concerns, seek professional care.');
+  const shortcuts = `<div class="support-note row between"><span>${esc(support)}</span>${button('human-help',local('Ajuda humana','Human support'),{cls:'small-action'})}</div>`;
+  return layout(t('chat'),`${shortcuts}<div id="chat-log" class="chat-log" aria-live="polite">${html}${waiting ? `<div class="bubble assistant">${esc(t('loading'))}</div>` : ''}</div><div class="chat-mode">${esc(status)} ${!Account.user ? button('go',t('signIn'),{value:'account',cls:'link'}) : ''}</div><form class="composer" data-form="chat">${icon('star','sm')}<input name="question" aria-label="${attr(t('question'))}" maxlength="500" placeholder="${attr(t('question'))}" required><button class="icon-button" aria-label="${attr(t('send'))}" ${waiting?'disabled':''}>${icon('send')}</button></form>`,{tools,cls:'chat white'});
 }
 function tile(plan,full=false) {
   return `<button type="button" class="tile ${full?'full':''}" style="background-image:url(art/${plan.art})" data-action="plan" data-value="${plan.id}"><b>${plan.read.length} ${esc(t('days'))}</b><div><h3>${esc(plan[state.lang][0])}</h3><small>${esc(plan[state.lang][1])}</small></div></button>`;
@@ -247,12 +260,15 @@ function planPage() {
   const plan = selectedPlan;
   const done = state.plans[plan.id] || [];
   const progress = Math.round(done.length/plan.read.length*100);
-  return layout(t('study'),`<div class="center"><img class="cover" src="art/${plan.art}" alt=""><h2 class="serif">${esc(plan[state.lang][0])}</h2><p class="muted">${esc(plan[state.lang][1])}</p></div><div class="section"><p class="strong">${done.length} ${esc(t('of'))} ${plan.read.length} ${esc(t('days'))}</p><div class="progress"><i style="width:${progress}%"></i></div></div>${Object.prototype.hasOwnProperty.call(state.plans,plan.id)?'':primary('start-plan',t('startPlan'))}<div class="list card section">${plan.read.map((ref,i) => entry('plan-day',`${t('day')} ${i+1} · ${refLabel(ref)}`,{value:i,glyph:done.includes(i)?'check':'book'})).join('')}</div>`);
+  const continuation=plan.id==='custom' && plan.details ? `<div class="section">${primary('journey-extend',local('Continuar por mais dias','Continue for more days'))}</div>` : '';
+  return layout(t('study'),`<div class="center"><img class="cover" src="art/${plan.art}" alt=""><h2 class="serif">${esc(plan[state.lang][0])}</h2><p class="muted">${esc(plan[state.lang][1])}</p></div><div class="section"><p class="strong">${done.length} ${esc(t('of'))} ${plan.read.length} ${esc(t('days'))}</p><div class="progress"><i style="width:${progress}%"></i></div></div>${Object.prototype.hasOwnProperty.call(state.plans,plan.id)?'':primary('start-plan',t('startPlan'))}<div class="list card section">${plan.read.map((ref,i) => entry('plan-day',`${t('day')} ${i+1} · ${refLabel(ref)}`,{value:i,glyph:done.includes(i)?'check':'book'})).join('')}</div>${continuation}`);
 }
 function planDayPage() {
   const ref = selectedPlan.read[planDay];
   const done = state.plans[selectedPlan.id]?.includes(planDay);
-  return layout(`${t('day')} ${planDay+1}`,`<div class="gap"><div class="card serif-card"><div class="kicker">${esc(t('readText'))}</div><h2>${esc(refLabel(ref))}</h2><p id="passage" class="bodytext">${esc(t('loading'))}</p></div><p>${esc(t('todayReflection'))}</p>${button('read',t('readMore'),{value:encoded(ref),cls:'secondary',glyph:'book'})}${primary('mark-plan',t(done?'undoRead':'markRead'))}</div>`);
+  const custom = selectedPlan.details?.[planDay];
+  const exercise = custom ? `<h2>${esc(custom.title)}</h2><p>${esc(custom.reflection)}</p><p>${esc(custom.action)}</p><p class="hint">${custom.minutes} ${esc(t('mint'))}</p>` : `<p>${esc(t('todayReflection'))}</p>`;
+  return layout(`${t('day')} ${planDay+1}`,`<div class="gap"><div class="card serif-card"><div class="kicker">${esc(t('readText'))}</div><h2>${esc(refLabel(ref))}</h2><p id="passage" class="bodytext">${esc(t('loading'))}</p></div>${exercise}${button('read',t('readMore'),{value:encoded(ref),cls:'secondary',glyph:'book'})}${primary('mark-plan',t(done?'undoRead':'markRead'))}</div>`);
 }
 function explorePage() {
   return layout(t('explore'),`<div class="tiles">${[
@@ -260,18 +276,21 @@ function explorePage() {
   ].map(([id,title,art])=>`<button class="tile" data-action="${id==='study'?'tab':'go'}" data-value="${id}" style="background-image:url(art/${art})"><span></span><h3>${esc(title)}</h3></button>`).join('')}</div>`);
 }
 function profilePage() {
-  const title=state.name || t('profile');
-  return layout(t('profile'),`<div class="card"><h2>${esc(title)}</h2><p class="muted">${esc(t('local'))}</p></div><div class="list card section">${entry('go',t('favorites'),{glyph:'bookmark',value:'favorites'})}${entry('go',t('history'),{glyph:'history',value:'history'})}${entry('go',t('prayers'),{glyph:'heart',value:'prayers'})}${entry('go',t('settings'),{glyph:'settings',value:'settings'})}</div><div class="list card section">${entry('service',t('signIn'),{glyph:'lock',value:'account'})}${entry('service',t('subscription'),{glyph:'lock',value:'billing'})}</div>`);
+  const title=Account.user?.displayName || state.name || t('profile');
+  return layout(t('profile'),`<div class="card"><h2>${esc(title)}</h2><p class="muted">${esc(t('local'))}</p></div><div class="list card section">${entry('go',t('favorites'),{glyph:'bookmark',value:'favorites'})}${entry('go',t('history'),{glyph:'history',value:'history'})}${entry('go',t('prayers'),{glyph:'heart',value:'prayers'})}${entry('go',t('settings'),{glyph:'settings',value:'settings'})}</div><div class="list card section">${entry('go',Account.user ? local('Minha conta','My account') : t('signIn'),{glyph:'lock',value:'account'})}${entry('service',t('subscription'),{glyph:'lock',value:'billing'})}</div>`);
 }
 function aboutPage() {
-  return layout(t('about'),`<div class="card gap"><h2>Bible Chat · 1.0.0</h2><p>${esc(local('Reconstrução independente com conteúdo local.','Independent rebuild with local content.'))}</p><h3>Bíblia Livre</h3><p>© 2018 Diego Santos, Mario Sérgio e Marco Teles · CC BY 3.0 BR · ebible.org/Scriptures/porbr2018</p><h3>World English Bible</h3><p>${esc(local('Domínio público','Public domain'))} · ebible.org/Scriptures/eng-web</p><h3>${esc(local('Fontes tipográficas','Typefaces'))}</h3><p>Hanken Grotesk, Newsreader · SIL Open Font License 1.1</p></div>`);
+  return layout(t('about'),`<div class="card gap"><h2>Bible Chat · 1.1.0</h2><p>${esc(local('Reconstrução independente com conteúdo local.','Independent rebuild with local content.'))}</p><h3>Bíblia Livre</h3><p>© 2018 Diego Santos, Mario Sérgio e Marco Teles · CC BY 3.0 BR · ebible.org/Scriptures/porbr2018</p><h3>World English Bible</h3><p>${esc(local('Domínio público','Public domain'))} · ebible.org/Scriptures/eng-web</p><h3>${esc(local('Fontes tipográficas','Typefaces'))}</h3><p>Hanken Grotesk, Newsreader · SIL Open Font License 1.1</p></div>`);
 }
 function settingsPage() {
-  return layout(t('settings'),`<div class="card gap"><form data-form="profile"><label for="profile-name">${esc(t('name'))}</label><input id="profile-name" name="name" maxlength="36" value="${attr(state.name)}"><div class="section">${button('save-profile',t('save'),{cls:'primary wide'})}</div></form><div><label>${esc(t('language'))}</label><div class="row">${button('lang',t('portuguese'),{value:'pt',cls:`pill ${state.lang==='pt'?'active':''}`})}${button('lang',t('english'),{value:'en',cls:`pill ${state.lang==='en'?'active':''}`})}</div></div></div><div class="list card section">${entry('go',t('reminders'),{value:'reminders',glyph:'bell'})}${entry('chat-endpoint',t('chat'),{glyph:'chat',sub:state.endpoint?t('remoteChat'):t('offline')})}${entry('go',t('support'),{value:'support',glyph:'lock'})}${entry('go',t('about'),{value:'about',glyph:'history'})}</div><p class="hint">Bible Chat · ${esc(local('Reconstrução independente','Independent rebuild'))} · 1.0.0</p>`);
+  return layout(t('settings'),`<div class="card gap"><form data-form="profile"><label for="profile-name">${esc(t('name'))}</label><input id="profile-name" name="name" maxlength="36" value="${attr(state.name)}"><div class="section">${button('save-profile',t('save'),{cls:'primary wide'})}</div></form><div><label>${esc(t('language'))}</label><div class="row">${button('lang',t('portuguese'),{value:'pt',cls:`pill ${state.lang==='pt'?'active':''}`})}${button('lang',t('english'),{value:'en',cls:`pill ${state.lang==='en'?'active':''}`})}</div></div></div><div class="list card section">${entry('go',t('reminders'),{value:'reminders',glyph:'bell'})}${entry('go',local('Minha conta','My account'),{value:'account',glyph:'lock'})}${entry('ai-providers',local('Opções de IA','AI options'),{glyph:'star'})}${window.Device ? entry('chat-endpoint',local('Servidor de chat personalizado','Custom chat server'),{glyph:'chat',sub:state.endpoint?t('remoteChat'):t('offline')}) : ''}${entry('go',t('support'),{value:'support',glyph:'lock'})}${entry('go',t('about'),{value:'about',glyph:'history'})}</div><p class="hint">Bible Chat · ${esc(local('Reconstrução independente','Independent rebuild'))} · 1.1.0</p>`);
 }
 function savedPage(history=false) {
   const items=history ? state.history.map(ref=>[encoded(ref),null]) : Object.entries(state.favorites).reverse();
-  return layout(t(history?'history':'favorites'),items.length ? `<div class="list card">${items.map(([key,value]) => entry('read',refLabel(parsed(key)),{value:key,glyph:history?'history':'bookmark',sub:value?.note || value?.text})).join('')}</div>` : empty());
+  const list=items.length ? `<div class="list card">${items.map(([key,value]) => entry('read',refLabel(parsed(key)),{value:key,glyph:history?'history':'bookmark',sub:value?.note || value?.text})).join('')}</div>` : empty();
+  const cloud=Account.favorites;
+  const shared=!history && Account.user ? `${section(local('Na sua conta','In your account'))}${cloud.length ? `<div class="list card">${cloud.map(ref=>entry('read',refLabel(ref),{value:encoded(ref),glyph:'bookmark'})).join('')}</div>` : empty()}${section(t('local'))}` : '';
+  return layout(t(history?'history':'favorites'),shared+list);
 }
 function prayerPage() {
   return layout(t('prayers'),`<div class="card prayer-box gap"><h2 class="serif">${esc(t('todayPrayer'))}</h2><p>${esc(t('defaultPrayer'))}</p>${button('speak-prayer',t('play'),{glyph:'play',cls:'secondary'})}</div><p class="pending-text">${esc(t('pendingPrayer'))}</p>${primary('prayer-edit',t('newPrayer'))}${section(local('Minhas orações','My prayers'))}${state.prayers.length ? `<div class="list card">${state.prayers.map(p=>entry('prayer-edit',p.text,{value:p.id,glyph:p.done?'check':'heart',sub:dateFormat(fromDateKey(p.date),{dateStyle:'medium'})})).join('')}</div>` : empty()}`);
@@ -313,7 +332,7 @@ function reminderPage() {
 }
 function supportPage() {
   const items = [
-    ['account',t('signIn')],['billing',t('subscription')],['community',local('Comunidade e orações ao vivo','Community and live prayer')],
+    ['billing',t('subscription')],['community',local('Comunidade e orações ao vivo','Community and live prayer')],
     ['video',t('watch')],['media',local('Áudio e meditação originais','Original audio and meditation')],
     ['widgets',local('Widgets e papel de parede animado','Widgets and live wallpaper')],['sync',local('Sincronização e recomendações','Sync and recommendations')]
   ];
@@ -321,8 +340,9 @@ function supportPage() {
 }
 function render() {
   const id=++renderId;
+  window.Device?.journeyTheme?.(route==='journey');
   document.documentElement.lang = state.lang==='pt'?'pt-BR':'en';
-  const pages = {onboard:onboardingPage,today:todayPage,bible:readerPage,chat:chatPage,study:plansPage,plan:planPage,planDay:planDayPage,explore:explorePage,profile:profilePage,settings:settingsPage,favorites:savedPage,history:()=>savedPage(true),prayers:prayerPage,calendar:calendarPage,quiz:quizPage,wallpaper:wallpaperPage,watch:watchPage,story:storyPage,worship:worshipPage,reminders:reminderPage,support:supportPage,about:aboutPage};
+  const pages = {onboard:onboardingPage,today:todayPage,bible:readerPage,chat:chatPage,study:plansPage,plan:planPage,planDay:planDayPage,explore:explorePage,profile:profilePage,account:Account.view,journey:Journey.view,settings:settingsPage,favorites:savedPage,history:()=>savedPage(true),prayers:prayerPage,calendar:calendarPage,quiz:quizPage,wallpaper:wallpaperPage,watch:watchPage,story:storyPage,worship:worshipPage,reminders:reminderPage,support:supportPage,about:aboutPage};
   root.innerHTML = pages[route]();
   if (route==='bible') fillReader(id);
   if (route==='chat') { const log=document.querySelector('#chat-log'); log.scrollTop=log.scrollHeight; }
@@ -355,7 +375,10 @@ async function selectVerse(ref) {
     if (!text) throw new Error('Missing verse');
     const key=encoded(ref);
     const saved=state.favorites[key];
-    sheet(refLabel(ref),`<p class="reading">${esc(text)}</p><form class="gap" data-form="verse-note" data-ref="${key}"><label for="verse-note">${esc(t('note'))}</label><textarea id="verse-note" name="note" maxlength="500">${esc(saved?.note || '')}</textarea><button class="primary" type="submit">${esc(saved?t('savedNote'):t('save'))}</button></form><div class="row section">${button('share-verse',t('share'),{value:key,cls:'secondary',glyph:'share'})}${button('speak-verse',t('play'),{value:key,cls:'secondary',glyph:'play'})}</div>${saved?button('remove-verse',local('Remover dos salvos','Remove from saved'),{value:key,cls:'small-action section'}):''}`);
+    const cloudSaved=Account.favorites.some(item=>encoded(item)===key);
+    const cloudAction=Account.user ? button('account-favorite',cloudSaved ? local('Remover da conta','Remove from account') : local('Salvar na conta','Save to account'),{value:key,cls:'secondary wide section',glyph:'bookmark'}) : '';
+    const gemini=Account.gemini ? `<div class="section">${button('gemini-explain',local('Explicar com Gemini','Explain with Gemini'),{value:key,cls:'secondary wide',glyph:'star'})}<p class="gemini-result" id="gemini-result" role="status"></p></div>` : '';
+    sheet(refLabel(ref),`<p class="reading">${esc(text)}</p><form class="gap" data-form="verse-note" data-ref="${key}"><label for="verse-note">${esc(t('note'))}</label><textarea id="verse-note" name="note" maxlength="500">${esc(saved?.note || '')}</textarea><button class="primary" type="submit">${esc(saved?t('savedNote'):t('save'))}</button></form><div class="row section">${button('share-verse',t('share'),{value:key,cls:'secondary',glyph:'share'})}${button('speak-verse',t('play'),{value:key,cls:'secondary',glyph:'play'})}</div>${saved?button('remove-verse',local('Remover dos salvos','Remove from saved'),{value:key,cls:'small-action section'}):''}${cloudAction}${gemini}`);
   } catch { notify(t('failure')); }
 }
 function read(ref) {
@@ -511,21 +534,43 @@ function putDictation(text) {
   input.focus();
 }
 
-function addMessage(message) {
-  state.messages=[...state.messages,message].slice(-100);
-  save();
+function replaceMessages(messages) {
+  if(Account.ai) onlineMessages = messages.slice(-30);
+  else { state.messages = messages.slice(-100); save(); }
   if(route==='chat') render();
 }
-async function ask(text, retry=false) {
+function addMessage(message) { replaceMessages([...chatMessages(),message]); }
+async function ask(text, retry=false, forceLocal=false) {
   const question=text.trim().slice(0,500);
   if(!question || waiting) return;
+  const urgent=BibleSafety.urgent(question);
+  if (!urgent && Account.ai && !forceLocal && !Account.consented()) { Account.askConsent(question); return; }
+  const context=chatMessages().filter(message=>!message.error && !message.urgent && !message.local && !BibleSafety.urgent(message.text))
+    .slice(0,retry?-1:undefined).slice(-6).map(({role,text})=>({role,content:text}));
   waiting=true;
-  if (retry) {
-    state.messages=state.messages.filter((message,i,all)=>i!==all.length-1 || !message.error);
-    save(); render();
-  } else addMessage({role:'user',text:question});
-  if(state.endpoint && window.Device) {
-    Device.ask(state.endpoint,state.token,JSON.stringify({language:state.lang,messages:state.messages.filter(m=>!m.error).slice(-14).map(({role,text})=>({role,content:text}))}));
+  const generation=chatGeneration;
+  if (retry) replaceMessages(chatMessages().filter((message,i,all)=>i!==all.length-1 || !message.error));
+  else addMessage({role:'user',text:question,local:forceLocal,urgent});
+  if (urgent) {
+    waiting=false;
+    addMessage({role:'assistant',text:BibleSafety.messages[state.lang],urgent:true});
+    return;
+  }
+  if (Account.ai && !forceLocal) {
+    try {
+      const result=await Account.api('chat',{text:question,language:state.lang,context,consent:true});
+      if (generation!==chatGeneration) return;
+      waiting=false;
+      addMessage({role:'assistant',text:result.reply,passages:result.passages,urgent:result.mode==='crisis'});
+    } catch(error) {
+      if(generation!==chatGeneration) return;
+      waiting=false;
+      addMessage({role:'assistant',text:Account.message(error),error:true});
+    }
+    return;
+  }
+  if(!forceLocal && state.endpoint && window.Device) {
+    Device.ask(state.endpoint,state.token,JSON.stringify({language:state.lang,messages:[...context,{role:'user',content:question}]}));
     return;
   }
   try {
@@ -533,12 +578,14 @@ async function ask(text, retry=false) {
     const topic=TOPICS.find(item=>item.match.test(question.toLowerCase()));
     const ref=reference || topic?.ref || dailyRef(new Date());
     const passage=ref.length===3 ? await verseText(ref) : '';
-    const text=topic?.[state.lang] || (reference
+    const reply=topic?.[state.lang] || (reference
       ? local('Aqui está a referência solicitada.','Here is the requested reference.')
-      : local('Não encontrei um tema local para essa pergunta. Tente oração, ansiedade, perdão, esperança, salmos ou uma referência como João 3:16.','I couldn’t find a local topic for that question. Try prayer, anxiety, forgiveness, hope, psalms, or a reference such as John 3:16.'));
+      : local('Posso sugerir uma leitura sobre oração, ansiedade, perdão, esperança ou salmos. Também aceito uma referência como João 3:16.','I can suggest a reading on prayer, anxiety, forgiveness, hope, or psalms. You can also enter a reference such as John 3:16.'));
+    if(generation!==chatGeneration) return;
     waiting=false;
-    addMessage({role:'assistant',text:passage?`${text}\n\n${passage}`:text,ref});
+    addMessage({role:'assistant',text:(Account.ai ? `${t('offline')}\n` : '') + (passage?`${reply}\n\n${passage}`:reply),ref,local:true});
   } catch {
+    if(generation!==chatGeneration) return;
     waiting=false;
     addMessage({role:'assistant',text:t('failure'),error:true});
   }
@@ -580,9 +627,6 @@ function prayerEdit(id) {
   const item=state.prayers.find(p=>p.id===id);
   sheet(item?t('myPrayer'):t('newPrayer'),`<form data-form="prayer" data-id="${attr(id)}" class="gap"><label for="prayer">${esc(t('prayerQ'))}</label><textarea id="prayer" name="text" maxlength="1000" required>${esc(item?.text||'')}</textarea><button class="primary" type="submit">${esc(t('save'))}</button>${item?button('prayer-toggle',item.done?local('Voltar para ativas','Mark active'):local('Marcar como respondida','Mark as answered'),{value:id,cls:'secondary'}):''}${item?button('prayer-delete',local('Excluir oração','Delete prayer'),{value:id,cls:'small-action'}):''}</form>`);
 }
-function customPlanSheet() {
-  sheet(t('custom'),`<p>${esc(t('content'))}</p><form data-form="custom" class="gap"><label for="plan-topic">${esc(local('Tema','Topic'))}</label><select id="plan-topic" name="topic">${PLANS.filter(p=>p.type==='study').map(p=>`<option value="${p.id}">${esc(p[state.lang][0])}</option>`).join('')}</select><label for="plan-length">${esc(local('Duração','Length'))}</label><select id="plan-length" name="length">${[3,5,7,14].map(n=>`<option value="${n}">${n} ${esc(t('days'))}</option>`).join('')}</select><button class="primary" type="submit">${esc(t('startPlan'))}</button></form>`);
-}
 function findPlan(id) { return PLANS.find(item=>item.id===id) || (state.custom?.id===id?state.custom:null); }
 function openPlan(id) {
   selectedPlan=findPlan(id);
@@ -600,6 +644,8 @@ const SERVICE = {
 };
 
 const actions = {
+  ...Account.actions,
+  ...Journey.actions,
   back, close:closeSheet, render,
   go, tab(next) { if(next==='study') { planTab='all'; planType=''; } tab(next); },
   'board-next'() { boardStep++; render(); },
@@ -624,14 +670,15 @@ const actions = {
   async audio() { if(playing) stopSpeech(); else await audioChange(0); },
   'audio-step'(value) { return audioChange(+value); }, 'stop-speech':stopSpeech,
   ask, 'voice-prompt':voicePrompt, 'chat-history':chatHistory,
-  'retry-chat'() { const latest=state.messages.filter(m=>m.role==='user').at(-1); if(latest) ask(latest.text,true); },
-  'new-chat'() { if(waiting) return; archiveChat(); render(); },
+  'retry-chat'() { const latest=chatMessages().filter(m=>m.role==='user').at(-1); if(latest) ask(latest.text,true); },
+  'retry-local'() { const latest=chatMessages().filter(m=>m.role==='user').at(-1); if(latest) ask(latest.text,true,true); },
+  'new-chat'() { if(waiting) return; if(Account.ai) resetOnlineChat(); else archiveChat(); render(); },
   thread(id) { if(waiting) return; const thread=state.threads.find(m=>m.id===id); if(!thread) return; state.threads=state.threads.filter(m=>m.id!==id); archiveChat(); state.messages=thread.messages; save(); closeSheet(); render(); },
   'chat-endpoint':chatEndpoint,
   'disable-endpoint'() { state.endpoint=''; state.token=''; save(); closeSheet(); render(); },
   'plan-tab'(value) { planTab=value; planType=''; render(); },
   'study-only'() { planType='study'; render(); }, 'reading-only'() { planType='reading'; render(); },
-  'plan-search'() { searchSheet('plans'); }, plan:openPlan, custom:customPlanSheet,
+  'plan-search'() { searchSheet('plans'); }, plan:openPlan, custom() { Journey.start(false); },
   'start-plan'() { state.plans[selectedPlan.id] ||= []; save(); render(); },
   'plan-day'(index) { planDay=+index; go('planDay'); },
   'mark-plan'() { const done=state.plans[selectedPlan.id]||[]; state.plans[selectedPlan.id]=done.includes(planDay)?done.filter(n=>n!==planDay):[...done,planDay]; save(); render(); },
@@ -651,20 +698,13 @@ const actions = {
   service(value) { const [pt,en]=SERVICE[value]; sheet(t('pending'),`<p class="reading">${esc(local(pt,en))}</p>`); }
 };
 const forms = {
+  ...Account.forms,
   'onboard-name'(data) { state.name=data.get('name').trim(); save(); boardStep=2; render(); },
   profile(data) { state.name=data.get('name').trim(); save(); render(); notify(t('saved')); },
   chat(data) { return ask(data.get('question')); },
   journal(data) { const text=data.get('text').trim(); if(!text) return; state.journals[dateKey(day)]=text; mark('journal'); save(); closeSheet(); render(); },
   prayer(data, form) { const text=data.get('text').trim(); if(!text) return; const id=form.dataset.id; const existing=state.prayers.find(p=>p.id===id); if(existing) existing.text=text; else state.prayers.unshift({id:Date.now().toString(),date:dateKey(new Date()),text,done:false}); save(); closeSheet(); render(); },
   async 'verse-note'(data, form) { const key=form.dataset.ref; state.favorites[key]={note:data.get('note').trim(),text:await verseText(parsed(key))}; save(); closeSheet(); render(); notify(t('saved')); },
-  custom(data) {
-    const base=findPlan(data.get('topic'));
-    const length=+data.get('length');
-    const readings=[...base.read,...DAILIES].slice(0,length);
-    state.custom={id:'custom',type:'study',art:base.art,pt:[COPY.pt.custom,base.pt[0]],en:[COPY.en.custom,base.en[0]],read:readings};
-    state.plans.custom=[];
-    save(); openPlan('custom');
-  },
   endpoint(data) {
     const url=data.get('endpoint').trim();
     if(url) {
@@ -703,6 +743,7 @@ document.addEventListener('change',event=>{
   if(event.target.id==='reader-rate') { state.rate=+event.target.value; save(); }
 });
 window.nativeEvent=(channel,status,text)=>{
+  if(channel==='api') return Account.handle(status,text);
   if(channel==='dictation') { if(status==='ok') putDictation(text); else notify(local('Ditado indisponível.','Dictation unavailable.')); }
   if(channel==='speech' && playing?.id===text) {
     const continuation=playing.continuation;
@@ -717,3 +758,4 @@ window.nativeEvent=(channel,status,text)=>{
   if(channel==='chat' && waiting) { waiting=false; addMessage({role:'assistant',text:status==='ok'?text:t('chatUnavailable'),error:status!=='ok'}); }
 };
 render();
+Account.check();

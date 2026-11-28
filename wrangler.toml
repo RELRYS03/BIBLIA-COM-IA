@@ -1,0 +1,24 @@
+name = "biblia-com-ia"
+main = "server/worker.mjs"
+compatibility_date = "2026-11-28"
+workers_dev = true
+
+[assets]
+directory = "app/src/main/assets"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[ai]
+binding = "AI"
+
+[vars]
+AI_MODEL = "@cf/google/gemma-4-26b-a4b-it"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "biblia-com-ia"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "server/migrations"
+
+[triggers]
+crons = ["23 3 * * *"]
